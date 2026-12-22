@@ -1,0 +1,8 @@
+# Never commit flash dumps: they hold vendor code and your phone pairing data
+*.bin
+*.img
+*.raw
+*.elf
+*.o
+*.keychain
+.DS_Store
