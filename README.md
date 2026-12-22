@@ -14,7 +14,7 @@ It boots our unsigned code from a microSD card. **Nothing here writes the screen
 | USB recovery mode (FEL) with [xfel](https://github.com/xboot/xfel) | **Works** (`1f3a:efe8`, ID `0x00192100`) |
 | 128 MB DDR3 usable from FEL | **Works** (7 test blocks across the whole range) |
 | Backlight, panel pins, 1024x600 timing | **Works** (display controller's built-in color bars, seen on the panel) |
-| Our own picture through the mixer (display engine 2.1) | **Not confirmed.** Older DE2 (D1/F133) code gives a blank screen. New code is in `lcd_de21x.c`, not yet run on the screen |
+| Our own picture through the mixer (display engine 2.1) | **Works**, from a cold start (`lcd_de21x.c`) |
 | Linux | Not started on hardware |
 | Touch, Wi-Fi, Bluetooth, audio | Not started |
 
@@ -33,7 +33,7 @@ It boots our unsigned code from a microSD card. **Nothing here writes the screen
 | Touch | GT911-type, I2C address `0x5d` |
 | Stock OS | Allwinner **Melis** RTOS (not Linux, not Android), machine `f135-evb` |
 
-It is **not** the F133/D1s (ID `0x00185900`). Much of the register map is the same, but the mixer is a different generation.
+It is **not** the F133/D1s (ID `0x00185900`). Much of the register map is the same, but the mixer is a different generation, so D1/F133 display code gives a blank screen.
 
 ## Quick start
 
@@ -51,10 +51,11 @@ You need the screen, a spare microSD card, a USB data cable, [xfel](https://gith
    ```
    ./ram_up.sh
    ```
-5. **Panel:**
+5. **Panel:** shows a test card.
    ```
    ./lcd_test.sh
    ```
+   Pass your own picture as raw 1024x600 ARGB8888 (bytes B, G, R, A): `./lcd_test.sh picture.raw`
 
 `write_card.sh` writes the card on macOS and refuses internal disks, a wrong size, or a card whose first partition starts too early. On Linux: `dd if=blink.bin of=/dev/sdX bs=8192 seek=1 conv=fsync`. **Check the device name: `dd` will overwrite whatever you point it at.** The first partition must start at 1 MiB or later.
 
@@ -72,7 +73,7 @@ You need the screen, a spare microSD card, a USB data cable, [xfel](https://gith
 
 ## Open problems
 
-1. **Mixer (DE 2.1).** Does `lcd_de21x.c` show the picture? Which channels exist on this chip?
+1. **Second mixer channel.** Channel 0 works. Setting up channel 1 as a UI layer as well stalls the mixer. Why?
 2. **Linux.** Mainline has the D1/F133. What does sun251iw1 need changed (clocks, pins, display)?
 3. **RAM without the vendor boot0**, so no flash dump is needed. The settings are in [docs/ram-and-fel.md](docs/ram-and-fel.md).
 4. **Wi-Fi.** AIC8800D40L on SDIO with a Linux driver on this chip.

@@ -5,7 +5,7 @@
  * TCON/PWM/pin sequence adapted from hz-b500-splash.c (BSD-2-Clause) in
  * github.com/Gamadril/hz-b500-buildroot, with this board's panel values.
  * Mixer register layout (display engine 2.1) from Allwinner's lowlevel_v21x driver.
- * STATUS: panel timing confirmed with the TCON color bars. Mixer part NOT yet confirmed.
+ * STATUS: works. Picture confirmed on the panel 2026-12-22.
  */
 typedef unsigned int u32; typedef unsigned long u64;
 static u32 rd(u64 a){ return *(volatile u32*)a; }
@@ -26,7 +26,6 @@ static void us(u32 n){ u64 t0,t; __asm__ volatile("rdtime %0":"=r"(t0)); for(u32
 #define HBP 160u
 #define HSPW 24u
 #define VT 635u
-#define VI_CHANNELS 1u
 #define VBP 23u
 #define MHZ 51u
 __attribute__((section(".text._start"))) int _start(void){
@@ -39,7 +38,7 @@ __attribute__((section(".text._start"))) int _start(void){
   wr(CCU+0xb60,1u<<31); up(CCU+0xabc,BGR,BGR); up(CCU+0xb7c,BGR,BGR); up(CCU+0x7ac,BGR,BGR); us(10);
   up(TOP,(1u<<8)|(1u<<15),0);
   wr(TC+0x00,0); wr(TC+0x04,0); wr(TC+0x8c,0x0fffffff);
-  wr(TC+0x40,(1u<<23)|(30u<<4)); wr(TC+0x44,6);
+  wr(TC+0x40,(1u<<23)|(1u<<4)); wr(TC+0x44,6);
   wr(TC+0x48,((X-1)<<16)|(Y-1)); wr(TC+0x4c,((HT-1)<<16)|(HBP-1)); wr(TC+0x50,((VT*2)<<16)|(VBP-1));
   wr(TC+0x54,(HSPW-1)<<16);
   wr(TC+0x58,0); wr(TC+0x88,0); wr(TC+0x84,0); wr(TC+0x100,0); wr(TC+0x180,0); wr(TC+0x1f0,((MHZ*15)<<16)|3);
@@ -50,26 +49,24 @@ __attribute__((section(".text._start"))) int _start(void){
   wr(PIO+0xb4,0); up(PIO+0xb8,0xfff,0);
   wr(TC+0x00,1u<<31); wr(TC+0x8c,0); wr(TC+0x44,(0xfu<<28)|6); up(TC+0x40,1u<<31,1u<<31);
   wr(CCU+0x600,(1u<<31)|(1u<<24)|3); up(CCU+0x60c,1u<<16,0); up(CCU+0x60c,BGR,BGR); us(10);
-  /* Mixer DE 2.1 (version 0x0211): layout from Allwinner's de21x driver */
+  /*
+   * Mixer, display engine 2.1. Only channel 0 is used: with channel 1 also set up
+   * as a UI layer on blender pipe 1, the mixer stalls (line counter in DE+0x104
+   * bits 16-28 stays 0) and the panel is blank.
+   */
   up(DE+0x10,1,1); up(DE+0x14,1,1); wr(DE+0x18,1); us(10);          /* core 0 reset, clock, memory clock */
   up(DE+0x28,3,0);                                                  /* mixer 0 -> LCD */
   up(DE+0x100,1,1); up(DE+0x1c,1,1); wr(DE+0x108,size);
-  u32 found=0;
-  for(u32 c=0;c<6;c++){                                             /* which channels exist? */
-    u64 o=DE+0x101000+c*0x20000ul; wr(o+4,size); if(rd(o+4)==size) found|=1u<<c; wr(o+4,0); }
-  for(u32 c=0;c<6;c++) if(found&(1u<<c)){
-    u64 o=DE+0x101000+c*0x20000ul;
-    for(i=0;i<0xf0;i+=4) wr(o+i,0);
-    if(c<VI_CHANNELS){ wr(o+4,size); wr(o+0xc,X*4); wr(o+0x18,FB); wr(o+0xe8,size); wr(o,0xff008003); }
-    else { wr(o+4,size); wr(o+0xc,X*4); wr(o+0x10,FB); wr(o+0x88,size); wr(o,0xff000003); }
-    wr(o+0x3000,0);                                                 /* scaler off */
-  }
-  u64 B=DE+0x1c1000; u32 n=0,en=1,rt=0;
-  for(u32 c=0;c<6;c++) if(found&(1u<<c)){ en|=1u<<(8+n); rt|=n<<(4*n); wr(B+0x10*n+4,0xff00a000); wr(B+0x10*n+8,size); wr(B+0x10*n+0xc,0); n++; }
-  wr(B+0x80,rt); wr(B+0x84,0); wr(B+0x88,0xff00a000); wr(B+0x8c,size);
+  u64 V=DE+0x101000, B=DE+0x1c1000;
+  for(i=0;i<0x100;i+=4) wr(V+i,0);
+  wr(DE+0x121000,0);                                                /* channel 1 off */
+  wr(V+0x04,size); wr(V+0x0c,X*4); wr(V+0x18,FB); wr(V+0xe8,size);
+  wr(V+0x00,0xff008003);                                            /* layer 0: ARGB8888, alpha 255, on */
+  wr(DE+0x104000,0);                                                /* scaler off */
+  wr(B+0x04,0xff000000); wr(B+0x08,size); wr(B+0x0c,0);
+  wr(B+0x80,0); wr(B+0x84,0); wr(B+0x88,0xff000000); wr(B+0x8c,size); /* pipe 0 = channel 0 */
   for(i=0;i<5;i++) wr(B+0x90+4*i,0x03010301);
-  wr(B+0xb0,0); wr(B+0xfc,0); wr(B,en);
-  wr(0x40900000,found); wr(0x40900004,n);
+  wr(B+0xb0,0); wr(B+0xfc,0); wr(B+0x00,0x101);                     /* RGB output, pipe 0 on */
   up(TOP+0x1c,3,0); up(TC+0x40,7,0);
   /* PWM7 on PD22 = panel VCOM: 10 kHz, 40% as in the stock settings */
   up(PWM+0x80,1u<<7,0); up(PWM+0x2c,(3u<<7)|0xf,0); up(PWM+0x40,1u<<7,1u<<7);
